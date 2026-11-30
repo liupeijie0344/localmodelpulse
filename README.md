@@ -85,14 +85,23 @@ rm -f ../.git-credentials-tmp
 
 改版本 + push 即发版，不依赖 tag 触发：
 
-1. 修改根目录 `VERSION`（格式 `x.y.z`，如 `1.0.0`）。
-2. `git add VERSION && git commit -m "chore: release v1.0.0" && git push`。
+1. 修改根目录 `VERSION`（格式 `x.y.z`，如 `1.0.1`）。
+2. `git add VERSION && git commit -m "chore: release v1.0.1" && git push`。
 3. Gitee Go 流水线（`build.yml`）调用 `scripts/build.sh`，依次执行 `build` → `test` → `publish` → 打包 `LocalModelPulse-<version>.zip`，再由 `scripts/release.sh` 创建 tag 和 Release 并上传附件；任一步失败即停止，不会打出残缺包。
 4. 幂等：同一个 `VERSION` 重复 push 不会重复发版；PR 构建不会发版。
 
 需要在 Gitee Go 里把私人令牌配置为**密文通用变量** `RELEASE_TOKEN`（需有该仓库 Release 与tag的写权限）。流水线通过 `ref_variable` 注入，脚本从环境变量读取，令牌不进命令行参数。
 
-发布包内容：`worker/`（Worker 服务）、`api/`（Minimal API）、`config/`（配置模板），均为 `linux-x64` framework-dependent，目标机需要 .NET 8 运行时。
+发布包内容：
+
+```
+LocalModelPulse-<version>.zip
+├─ worker/LocalModelPulse.Worker.exe   # 单文件，已嵌入应用图标
+├─ api/LocalModelPulse.Api.exe         # 单文件，已嵌入应用图标
+└─ config/                             # sources.yaml / appsettings.json
+```
+
+两个 exe 均为 `win-x64` **framework-dependent 单文件**：不附带 .NET 运行库 dll，目标机需安装 [.NET 8 Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)（x64）。从任意目录双击 exe 即可，程序会向上查找 `config/` 并在包根目录创建 `data/pulse.db`。
 
 ## 6. 路线图
 

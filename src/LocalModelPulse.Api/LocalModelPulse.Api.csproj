@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <RootNamespace>LocalModelPulse.Api</RootNamespace>
+    <ApplicationIcon>../../app.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../LocalModelPulse.Infrastructure/LocalModelPulse.Infrastructure.csproj" />

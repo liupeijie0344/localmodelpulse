@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>LocalModelPulse.Worker</RootNamespace>
+    <ApplicationIcon>../../app.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../LocalModelPulse.Infrastructure/LocalModelPulse.Infrastructure.csproj" />
