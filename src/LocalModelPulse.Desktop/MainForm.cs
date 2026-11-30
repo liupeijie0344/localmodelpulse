@@ -13,6 +13,16 @@ public sealed class MainForm : Form
     private readonly NotifyIcon _tray;
     private readonly Icon _appIcon;
     private readonly DataGridView _articles = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false };
+    private readonly Label _articleEmpty = new()
+    {
+        Dock = DockStyle.Fill,
+        AutoSize = false,
+        Height = 28,
+        ForeColor = Color.Gray,
+        Padding = new Padding(8),
+        Text = "还没有文章。启动后会自动抓取一轮，也可以点工具栏「立即抓取」。",
+        Visible = false
+    };
     private readonly DataGridView _health = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false };
     private readonly RichTextBox _log = new() { Dock = DockStyle.Fill, ReadOnly = true, BackColor = Color.FromArgb(30, 30, 30), ForeColor = Color.FromArgb(220, 220, 220), Font = new Font("Consolas", 9) };
     private readonly ToolStripButton _btnScheduler = new() { Text = "启动定时" };
@@ -39,6 +49,7 @@ public sealed class MainForm : Form
         _runtime = new AppRuntime();
         _runtime.Log += OnLog;
         _runtime.StateChanged += OnStateChanged;
+        _runtime.DataChanged += OnDataChanged;
 
         Text = "LocalModelPulse · 本地模型脉搏";
         Icon = _appIcon;
@@ -60,8 +71,13 @@ public sealed class MainForm : Form
 
         Load += async (_, _) =>
         {
+            // 回放构造函数阶段缓存的诊断（配置路径、DB 路径、信源数量）
+            foreach (var line in _runtime.StartupLog) OnLog(line);
             OnStateChanged();
             await RefreshDataAsync();
+
+            // 启动即自动抓取一轮并开启定时，避免首次打开两个列表都是空的。
+            if (!_runtime.SchedulerRunning) _runtime.StartScheduler();
         };
         FormClosing += OnFormClosing;
     }
@@ -103,8 +119,17 @@ public sealed class MainForm : Form
         SetupArticleGrid();
         SetupHealthGrid();
 
+        var articleLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        articleLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        articleLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        articleLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        articleLayout.Controls.Add(_articleEmpty, 0, 0);
+        articleLayout.Controls.Add(_articles, 0, 1);
+
+        var articlePage = new TabPage("文章") { Controls = { articleLayout } };
+
         var tabs = new TabControl { Dock = DockStyle.Fill };
-        tabs.TabPages.Add(new TabPage("文章") { Controls = { _articles } });
+        tabs.TabPages.Add(articlePage);
         tabs.TabPages.Add(new TabPage("信源健康") { Controls = { _health } });
         tabs.TabPages.Add(new TabPage("运行日志") { Controls = { _log } });
         tabs.TabPages.Add(new TabPage("设置") { Controls = { BuildSettingsPanel() } });
@@ -113,7 +138,7 @@ public sealed class MainForm : Form
         statusBar.Items.Add(new ToolStripStatusLabel("状态："));
         statusBar.Items.Add(new ToolStripStatusLabel
         {
-            Text = $"{_runtime.Provider} / {_runtime.Model} · 每 {_runtime.IntervalHours} 小时 · API :{_runtime.ApiPort}",
+            Text = $"{_runtime.Provider} / {_runtime.Model} · {_runtime.SourceCount} 个信源 · 每 {_runtime.IntervalHours} 小时 · API :{_runtime.ApiPort}",
             Spring = true, TextAlign = ContentAlignment.MiddleLeft
         });
 
@@ -244,16 +269,25 @@ public sealed class MainForm : Form
                 foreach (var a in articles)
                     _articles.Rows.Add(a.PublishedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm"),
                         a.SourceId, a.Kind, a.Score, a.Title, a.Url);
+                _articleEmpty.Visible = articles.Count == 0;
             });
             _health.BeginInvoke(() =>
             {
                 _health.Rows.Clear();
                 foreach (var c in health)
-                    _health.Rows.Add(c.SourceId, c.Health, c.ConsecutiveFailures,
-                        c.LastFetchedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm"),
-                        c.LastSeenPublishedAt?.LocalDateTime.ToString("yyyy-MM-dd HH:mm") ?? "-");
+                {
+                    var lastFetched = c.LastFetchedAt == DateTimeOffset.MinValue
+                        ? "-"
+                        : c.LastFetchedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm");
+                    var lastSeen = c.LastSeenPublishedAt is { } seen && seen != DateTimeOffset.MinValue
+                        ? seen.LocalDateTime.ToString("yyyy-MM-dd HH:mm")
+                        : "-";
+                    _health.Rows.Add(c.SourceId, c.Health, c.ConsecutiveFailures, lastFetched, lastSeen);
+                }
             });
-            _count.BeginInvoke(() => _count.Text = $"共 {total} 篇文章");
+            _count.BeginInvoke(() => _count.Text = total == 0
+                ? "共 0 篇文章 · 等待首次抓取"
+                : $"共 {total} 篇文章");
         }
         catch (Exception ex)
         {
@@ -272,6 +306,20 @@ public sealed class MainForm : Form
                 if (_log.TextLength > 200_000) _log.Clear();
                 _log.SelectionStart = _log.TextLength;
                 _log.ScrollToCaret();
+            });
+        }
+        catch (ObjectDisposedException) { }
+    }
+
+    private void OnDataChanged()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try
+        {
+            BeginInvoke(async () =>
+            {
+                try { await RefreshDataAsync(); }
+                catch (Exception ex) { OnLog($"自动刷新失败：{ex.Message}"); }
             });
         }
         catch (ObjectDisposedException) { }
@@ -353,6 +401,7 @@ public sealed class MainForm : Form
         {
             _runtime.Log -= OnLog;
             _runtime.StateChanged -= OnStateChanged;
+            _runtime.DataChanged -= OnDataChanged;
             _runtime.Dispose();
             _tray.Dispose();
             _appIcon.Dispose();

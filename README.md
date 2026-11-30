@@ -49,7 +49,9 @@ dotnet run --project src/LocalModelPulse.Desktop
 ```
 
  WinForms 窗口含：文章列表 / 信源健康 / 运行日志 / 设置，右下角托盘常驻。
- - **立即抓取**：手动跑一轮管道
+ - **启动即抓取**：打开窗口后自动跑一轮并开启定时；列表无需手动刷新，抓取完成会自动更新
+ - **信源健康**：显示 `sources.yaml` 里全部信源，未抓取过的也会列出（最后抓取时间显示 `-`）
+ - **立即抓取**：手动再跑一轮管道
  - **启动/停止定时**：按 `IntervalHours` 周期自动跑
  - **启动/停止 API**：在程序内启用 `http://localhost:5000`，不必再单独开 API 进程
  - **设置**：填 LLM 接口地址、模型名、API 密钥、抓取间隔、API 端口；保存在 `%APPDATA%/LocalModelPulse/settings.json`，**不进仓库、不进发布包**，重启程序生效

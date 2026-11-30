@@ -8,12 +8,16 @@ public static class RepoPaths
 {
     private static readonly Lazy<string> Root = new(() =>
     {
-        // 双击 exe 启动时工作目录可能是 System32，因此同时从 exe 目录向上找。
-        foreach (var start in new[]
-                 {
-                     Directory.GetCurrentDirectory(),
-                     AppContext.BaseDirectory
-                 })
+        var baseDir = AppContext.BaseDirectory;
+        // 发布包把 config/ 放在 exe 同级：这种情况一律以 exe 目录为准，
+        // 避免快捷方式的工作目录指向别的项目时读错配置/数据库。
+        // 开发态 dotnet run 时 bin/ 下没有 config/，仍按当前目录向上找仓库根。
+        var packaged = File.Exists(Path.Combine(baseDir, "config", "sources.yaml"));
+        var starts = packaged
+            ? new[] { baseDir, Directory.GetCurrentDirectory() }
+            : new[] { Directory.GetCurrentDirectory(), baseDir };
+
+        foreach (var start in starts)
         {
             var dir = new DirectoryInfo(start);
             while (dir is not null)
@@ -23,7 +27,7 @@ public static class RepoPaths
                 dir = dir.Parent;
             }
         }
-        return AppContext.BaseDirectory;
+        return packaged ? baseDir : AppContext.BaseDirectory;
     });
 
     public static string RepoRoot => Root.Value;

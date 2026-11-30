@@ -26,12 +26,18 @@ public sealed class AppRuntime : IDisposable
 
     public event Action<string>? Log;
     public event Action? StateChanged;
+    /// <summary>数据可能变化（抓取完成/失败）时通知 UI 重新读取，不必手动点刷新。</summary>
+    public event Action? DataChanged;
+
+    private readonly List<string> _startupLog = [];
+    public IReadOnlyList<string> StartupLog => _startupLog;
 
     public string DbPath { get; }
     public string SourcesFile { get; }
     public string Provider { get; }
     public string Model { get; }
     public int IntervalHours { get; }
+    public int SourceCount { get; }
     public bool SchedulerRunning => _schedulerTask is { IsCompleted: false };
     public bool ApiRunning => _api is not null;
     public int ApiPort => _apiPort;
@@ -97,9 +103,24 @@ public sealed class AppRuntime : IDisposable
         _services = services.BuildServiceProvider();
 
         using (var scope = _services.CreateScope())
-            scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+        {
+            var sp = scope.ServiceProvider;
+            sp.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+            SourceCount = sp.GetRequiredService<ISourceLoader>().Load(SourcesFile).Count;
+        }
 
-        Log?.Invoke($"就绪：{Provider} / {Model}，数据库 {DbPath}");
+        // 构造函数阶段 UI 还没订阅 Log，先缓存，Load 时回放，避免用户看不到关键诊断。
+        LogLine($"就绪：{Provider} / {Model}");
+        LogLine($"数据库：{DbPath}");
+        LogLine(SourceCount > 0
+            ? $"信源配置：{SourcesFile}（{SourceCount} 个）"
+            : $"警告：{SourcesFile} 未读到任何信源，请检查文件是否存在");
+    }
+
+    private void LogLine(string message)
+    {
+        _startupLog.Add(message);
+        Log?.Invoke(message);
     }
 
     private void OnLog(string message) => Log?.Invoke(message);
@@ -122,6 +143,10 @@ public sealed class AppRuntime : IDisposable
         catch (Exception ex)
         {
             Log?.Invoke($"抓取失败：{ex.Message}");
+        }
+        finally
+        {
+            DataChanged?.Invoke();
         }
     }
 
@@ -168,7 +193,27 @@ public sealed class AppRuntime : IDisposable
     public async Task<IReadOnlyList<FetchCursor>> HealthAsync(CancellationToken ct = default)
     {
         using var scope = _services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<IArticleStore>().HealthAsync(ct);
+        var sp = scope.ServiceProvider;
+
+        var cursors = await sp.GetRequiredService<IArticleStore>().HealthAsync(ct);
+        var byId = cursors.ToDictionary(c => c.SourceId, StringComparer.OrdinalIgnoreCase);
+
+        // 信源列表不应依赖「是否已经抓取过」：把 sources.yaml 里配置的源都显示出来，
+        // 未抓取的用默认健康状态 + 空时间，用户一眼能看出哪些源还没跑。
+        foreach (var def in sp.GetRequiredService<ISourceLoader>().Load(SourcesFile))
+        {
+            if (byId.ContainsKey(def.Id)) continue;
+            byId[def.Id] = new FetchCursor
+            {
+                SourceId = def.Id,
+                Health = SourceHealth.Healthy,
+                LastFetchedAt = DateTimeOffset.MinValue
+            };
+        }
+
+        return byId.Values
+            .OrderBy(c => c.SourceId, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public async Task StartApiAsync()

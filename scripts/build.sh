@@ -31,6 +31,9 @@ test -f out/package/LocalModelPulse.Worker.dll
 test ! -e out/package/LocalModelPulse.Worker.exe
 cp -r config out/package/
 [ -f .env.example ] && cp .env.example out/package/
+# 门禁：桌面程序依赖包内 config，缺失会导致信源列表/抓取全空
+test -f out/package/config/sources.yaml
+test -f out/package/config/appsettings.json
 
 VER=$(tr -d '[:space:]' < VERSION)
 ZIP="./out/LocalModelPulse-${VER}.zip"
