@@ -18,8 +18,13 @@ dotnet publish src/LocalModelPulse.Desktop/LocalModelPulse.Desktop.csproj \
   -c Release -f net8.0-windows -r win-x64 --self-contained false \
   -p:PublishSingleFile=true -p:DebugType=none -p:EnableWindowsTargeting=true \
   -o out/package
-# 门禁：必须真的产出 exe，不能只发出一堆 dll 或空包
+# Desktop 引用 Worker 项目复用 Pipeline：publish 会连带生成 Worker 的 apphost + runtimeconfig，
+# 但 Worker.dll 已打进 Desktop 单文件，残留的 Worker.exe 单独运行会报「找不到 Worker.dll」。
+# 这里只保留桌面单文件 exe（e_sqlite3.dll 是原生库，单文件不会吸收，必须留）。
+rm -f out/package/LocalModelPulse.Worker.* out/package/LocalModelPulse.Api.*
+# 门禁：必须真的产出桌面 exe，且不能残留会误导用户的次级 apphost
 test -f out/package/LocalModelPulse.Desktop.exe
+test ! -e out/package/LocalModelPulse.Worker.exe
 cp -r config out/package/
 [ -f .env.example ] && cp .env.example out/package/
 
