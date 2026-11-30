@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/LocalModelPulse.Domain/LocalModelPulse.Domain.csproj" />
+    <ProjectReference Include="../../src/LocalModelPulse.Infrastructure/LocalModelPulse.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />

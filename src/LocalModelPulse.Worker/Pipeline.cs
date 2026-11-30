@@ -66,11 +66,17 @@ public sealed class Pipeline
         var cursor = await store.GetCursorAsync(def.Id, ct);
         if (cursor.Health == SourceHealth.Disabled) return;
 
-        var source = new SyndicationSource(
-            sp.GetRequiredService<IHttpClientFactory>(),
-            cleaner,
-            sp.GetRequiredService<ILogger<SyndicationSource>>(),
-            _options.UserAgent);
+        // HuggingFaceModels 是 JSON API，不能走 RSS/Atom 解析；其余仍用统一 Syndication 源。
+        IFeedSource source = def.Kind == SourceKind.HuggingFaceModels
+            ? new HuggingFaceHubSource(
+                sp.GetRequiredService<IHttpClientFactory>(),
+                sp.GetRequiredService<ILogger<HuggingFaceHubSource>>(),
+                _options.UserAgent)
+            : new SyndicationSource(
+                sp.GetRequiredService<IHttpClientFactory>(),
+                cleaner,
+                sp.GetRequiredService<ILogger<SyndicationSource>>(),
+                _options.UserAgent);
 
         try
         {

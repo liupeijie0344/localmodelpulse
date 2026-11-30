@@ -85,7 +85,7 @@ public sealed class SyndicationSource : IFeedSource
 
             var html = entry.Content is TextSyndicationContent tc ? tc.Text : entry.Summary?.Text;
             var plain = _cleaner.ToPlainText(html);
-            if (!Passes(def, title, plain)) continue;
+            if (!SourceFilter.Passes(def, title, plain)) continue;
 
             var published = entry.PublishDate;
             if (published == default || published.Year < 2000)
@@ -118,17 +118,5 @@ public sealed class SyndicationSource : IFeedSource
             ETag = etag,
             LastModified = lastModified
         };
-    }
-
-    private static bool Passes(SourceDefinition def, string title, string plain)
-    {
-        var hay = (title + " " + plain).ToLowerInvariant();
-
-        if (def.ExcludeKeywords.Length > 0 &&
-            def.ExcludeKeywords.Any(k => hay.Contains(k.ToLowerInvariant(), StringComparison.Ordinal)))
-            return false;
-
-        if (def.IncludeKeywords.Length == 0) return true;
-        return def.IncludeKeywords.Any(k => hay.Contains(k.ToLowerInvariant(), StringComparison.Ordinal));
     }
 }

@@ -69,3 +69,11 @@ sources:
     tier: T2
     tags: [community, hackernews]
     minScore: 0
+  # Hugging Face Hub JSON API：按热度取 GGUF 模型，作为「新模型/新量化」一手信号。
+  # kind=HuggingFaceModels 会自动走 JSON 解析器，不是 RSS/Atom。
+  - id: hf-model-releases-gguf
+    kind: HuggingFaceModels
+    url: https://huggingface.co/api/models?sort=trendingScore&direction=-1&limit=30&filter=gguf
+    tier: T1
+    tags: [model, gguf, huggingface]
+    includeKeywords: [gguf, quantization, llama.cpp, ollama, vllm, local, inference]

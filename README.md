@@ -13,9 +13,9 @@
 | 框架发布（信噪比最高） | Ollama、llama.cpp、vLLM、LocalAI、SGLang、Unsloth、whisper.cpp、Open WebUI | GitHub `releases.atom` |
 | 官方 / 技术博客 | Hugging Face Blog、Qwen Blog、Meta Engineering、Google Research、Microsoft Research、NVIDIA Tech Blog、Simon Willison | RSS / Atom + 关键词过滤 |
 | 社区讨论 | r/LocalLLaMA、Hacker News（Algolia） | RSS / JSON |
-| 模型上架 | Hugging Face Models API（P1） | REST JSON |
+| 模型上架 | Hugging Face Hub Models API（按热度/GGUF 过滤） | REST JSON |
 
-源清单全部在 `config/sources.yaml`，**加源不改代码**。RSS 地址可能因站点改版失效，抓取器对单源失败做隔离：连续失败 3 次降为 `Degraded`，不影响其他源。
+源清单全部在 `config/sources.yaml`，**加源不改代码**。`kind: Rss/Atom/GithubReleaseAtom` 走 RSS/Atom 解析；`kind: HuggingFaceModels` 走 Hub JSON API（支持 `sort=trendingScore`、`filter=gguf` 等参数），并自动过滤 test/debug/示例与 gated 模型。RSS 地址可能因站点改版失效，抓取器对单源失败做隔离：连续失败 3 次降为 `Degraded`，不影响其他源。
 
 ## 2. 设计要点
 
@@ -31,7 +31,7 @@ config/sources.yaml                  # 信源清单（改这里就能加源）
 config/appsettings.json              # 间隔、DB 路径、Ollama 地址
 src/LocalModelPulse.Domain/          # 实体、枚举、URL 归一化、稳定哈希
 src/LocalModelPulse.Abstractions/    # IFeedSource / IEnricher / IArticleStore
-src/LocalModelPulse.Infrastructure/  # Syndication 抓取、AngleSharp 清洗、EF Core SQLite、Ollama 富化
+src/LocalModelPulse.Infrastructure/  # Syndication/HF Hub 抓取、AngleSharp 清洗、EF Core SQLite、LLM 富化
 src/LocalModelPulse.Worker/          # 定时管道（BackgroundService + PeriodicTimer）
 src/LocalModelPulse.Api/             # Minimal API：/articles、/sources/health
 src/LocalModelPulse.Desktop/         # WinForms 桌面程序（托盘 + 主窗口 + 内置 Pipeline/API）
