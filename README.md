@@ -87,7 +87,7 @@ rm -f ../.git-credentials-tmp
 
 1. 修改根目录 `VERSION`（格式 `x.y.z`，如 `1.0.0`）。
 2. `git add VERSION && git commit -m "chore: release v1.0.0" && git push`。
-3. Gitee Go 流水线（`build.yml`）自动执行 `build` → `test` → `publish` → 打包 `LocalModelPulse-<version>.zip`，再由 `scripts/release.sh` 创建 tag 和 Release 并上传附件。
+3. Gitee Go 流水线（`build.yml`）调用 `scripts/build.sh`，依次执行 `build` → `test` → `publish` → 打包 `LocalModelPulse-<version>.zip`，再由 `scripts/release.sh` 创建 tag 和 Release 并上传附件；任一步失败即停止，不会打出残缺包。
 4. 幂等：同一个 `VERSION` 重复 push 不会重复发版；PR 构建不会发版。
 
 需要在 Gitee Go 里把私人令牌配置为**密文通用变量** `RELEASE_TOKEN`（需有该仓库 Release 与tag的写权限）。流水线通过 `ref_variable` 注入，脚本从环境变量读取，令牌不进命令行参数。

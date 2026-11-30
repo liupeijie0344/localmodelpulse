@@ -29,11 +29,9 @@ stages:
         commands:
           # 诊断：只打印变量名与长度，绝不打印明文
           - echo "[诊断] 含 TOKEN 的环境变量:" && (env | grep -iE 'TOKEN' | cut -d= -f1 | sort || true) && echo "[诊断] RELEASE_TOKEN 长度=${#RELEASE_TOKEN}"
-          - dotnet build LocalModelPulse.sln --configuration Release
-          - dotnet test LocalModelPulse.sln --configuration Release --no-build
-          # 发布 Worker + API；linux-x64 显式 RID 确保生成可执行文件。
-          # 打包 + 发版合并为一条命令，避免多条 command 的 cd 污染工作目录。
-          - mkdir -p out/package/worker out/package/api && dotnet publish src/LocalModelPulse.Worker/LocalModelPulse.Worker.csproj -c Release -f net8.0 -r linux-x64 --self-contained false -o out/package/worker && dotnet publish src/LocalModelPulse.Api/LocalModelPulse.Api.csproj -c Release -f net8.0 -r linux-x64 --self-contained false -o out/package/api && cp -r config out/package/ && (cd out/package && zip -r ../LocalModelPulse-$(tr -d '[:space:]' < ../../VERSION).zip .) && bash scripts/release.sh ./out/LocalModelPulse-$(tr -d '[:space:]' < VERSION).zip
+          # 构建、测试、publish、打包、发版全部收进脚本，set -e 保证失败即停。
+          # Gitee Go 的多条 command 中前一条失败不会自动中断后续命令，因此只保留这一条。
+          - bash scripts/build.sh
         artifacts:
           - name: LocalModelPulse
             # 直接传 zip，别传目录 + type:.tar.gz（会多一层解压）
