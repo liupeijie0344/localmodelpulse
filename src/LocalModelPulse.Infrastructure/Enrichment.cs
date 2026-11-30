@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using LocalModelPulse.Abstractions;
@@ -131,6 +132,126 @@ tags(从词表选 0-5 个)、score(1-5 整数，越值得本地部署开发者�
                                     or InvalidOperationException)
         {
             _log.LogWarning(ex, "Ollama 富化不可用，回退规则打分：{Title}", draft.Title);
+            return await _fallback.EnrichAsync(draft, plainText, ct);
+        }
+    }
+
+    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
+
+    private sealed class Dto
+    {
+        public string? summary { get; set; }
+        public string? kind { get; set; }
+        public string[]? tags { get; set; }
+        public int score { get; set; }
+    }
+}
+
+/// <summary>
+/// llama.cpp server / vLLM / OpenAI 兼容端点：POST /v1/chat/completions，Bearer 密钥。
+/// 与 OllamaEnricher 一样，任何失败都回退规则打分，绝不因富化失败丢数据。
+/// </summary>
+public sealed class OpenAiCompatibleEnricher : IEnricher
+{
+    private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
+
+    private readonly IHttpClientFactory _http;
+    private readonly IEnricher _fallback;
+    private readonly ILogger<OpenAiCompatibleEnricher> _log;
+    private readonly string _baseUrl;
+    private readonly string _model;
+    private readonly string _apiKey;
+    private readonly int _timeoutSeconds;
+
+    public OpenAiCompatibleEnricher(
+        IHttpClientFactory http,
+        IEnricher fallback,
+        ILogger<OpenAiCompatibleEnricher> log,
+        string baseUrl,
+        string model,
+        string apiKey,
+        int timeoutSeconds)
+    {
+        _http = http;
+        _fallback = fallback;
+        _log = log;
+        _baseUrl = baseUrl.TrimEnd('/');
+        _model = model;
+        _apiKey = apiKey.Trim();
+        _timeoutSeconds = timeoutSeconds;
+    }
+
+    public async Task<EnrichmentResult> EnrichAsync(Article draft, string plainText, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(_timeoutSeconds));
+
+        try
+        {
+            var prompt = $"""
+你是本地大模型生态的资讯编辑。只输出一个 JSON 对象，不要任何解释或 Markdown 代码块。
+字段：summary(≤60 字中文摘要)、kind(Release|ModelRelease|BlogPost|CommunityPost|Paper|Benchmark|Tutorial)、
+tags(从词表选 0-5 个)、score(1-5 整数，越值得本地部署开发者关注越高)。
+词表：GGUF/量化/推理引擎/模型发布/硬件适配/评测/教程/社区讨论/上下文/边缘推理。
+
+标题：{draft.Title}
+来源：{draft.SourceId}
+正文：{Truncate(plainText, 4000)}
+""";
+
+            var payload = new
+            {
+                model = _model,
+                temperature = 0.1,
+                stream = false,
+                response_format = new { type = "json_object" },
+                messages = new[] { new { role = "user", content = prompt } }
+            };
+
+            var client = _http.CreateClient("llm");
+            if (_apiKey.Length > 0)
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
+
+            using var content = new StringContent(
+                JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await client.PostAsync($"{_baseUrl}/v1/chat/completions", content, cts.Token);
+            resp.EnsureSuccessStatusCode();
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cts.Token));
+            var raw = doc.RootElement.GetProperty("choices")[0]
+                .GetProperty("message").GetProperty("content").GetString();
+            if (string.IsNullOrWhiteSpace(raw)) throw new JsonException("LLM 返回空内容");
+
+            // 部分模型即使要求 json_object 也会带 ```json 代码块，剥掉再解析
+            var json = raw.Trim();
+            if (json.StartsWith("```", StringComparison.Ordinal))
+            {
+                var openEnd = json.IndexOf('\n');
+                if (openEnd >= 0) json = json[(openEnd + 1)..];
+                var close = json.LastIndexOf("```", StringComparison.Ordinal);
+                if (close >= 0) json = json[..close];
+                json = json.Trim();
+            }
+
+            var dto = JsonSerializer.Deserialize<Dto>(json, JsonOpts)
+                      ?? throw new JsonException("无法反序列化富化结果");
+            Enum.TryParse<ArticleKind>(dto.kind, ignoreCase: true, out var kind);
+            return new EnrichmentResult(
+                dto.summary ?? draft.Title,
+                kind,
+                dto.tags ?? [],
+                Math.Clamp(dto.score, 1, 5),
+                _model);
+        }
+        catch (Exception ex) when (ex is HttpRequestException
+                                    or TaskCanceledException
+                                    or OperationCanceledException
+                                    or JsonException
+                                    or KeyNotFoundException
+                                    or IndexOutOfRangeException
+                                    or InvalidOperationException)
+        {
+            _log.LogWarning(ex, "LLM 富化不可用，回退规则打分：{Title}", draft.Title);
             return await _fallback.EnrichAsync(draft, plainText, ct);
         }
     }

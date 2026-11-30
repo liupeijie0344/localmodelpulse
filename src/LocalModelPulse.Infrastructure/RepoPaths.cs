@@ -8,14 +8,22 @@ public static class RepoPaths
 {
     private static readonly Lazy<string> Root = new(() =>
     {
-        var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
-        while (dir is not null)
+        // 双击 exe 启动时工作目录可能是 System32，因此同时从 exe 目录向上找。
+        foreach (var start in new[]
+                 {
+                     Directory.GetCurrentDirectory(),
+                     AppContext.BaseDirectory
+                 })
         {
-            if (File.Exists(Path.Combine(dir.FullName, "config", "sources.yaml")))
-                return dir.FullName;
-            dir = dir.Parent;
+            var dir = new DirectoryInfo(start);
+            while (dir is not null)
+            {
+                if (File.Exists(Path.Combine(dir.FullName, "config", "sources.yaml")))
+                    return dir.FullName;
+                dir = dir.Parent;
+            }
         }
-        return Directory.GetCurrentDirectory();
+        return AppContext.BaseDirectory;
     });
 
     public static string RepoRoot => Root.Value;

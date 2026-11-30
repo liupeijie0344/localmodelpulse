@@ -62,7 +62,7 @@ trap 'rm -f "$RESP_FILE"' EXIT
 # 用 -sS 不用 -f：保留 HTTP 错误响应体便于诊断，仅靠 http_code 判断成败
 HTTP_CODE=$(curl -sS -o "$RESP_FILE" -w '%{http_code}' -X POST "${API}/releases" \
   -H 'Content-Type: application/json' \
-  -d "{\"access_token\":\"${TOKEN}\",\"tag_name\":\"${TAG_NAME}\",\"name\":\"${REPO} ${TAG_NAME}\",\"body\":\"LocalModelPulse ${TAG_NAME} 自动构建发布：Worker + API 单文件 exe（win-x64，带图标，framework-dependent，不打包运行库 dll）与 config 配置模板。\",\"prerelease\":false,\"target_commitish\":\"${TARGET_COMMIT}\"}" 2>/dev/null) || HTTP_CODE="000"
+  -d "{\"access_token\":\"${TOKEN}\",\"tag_name\":\"${TAG_NAME}\",\"name\":\"${REPO} ${TAG_NAME}\",\"body\":\"LocalModelPulse ${TAG_NAME} 自动构建发布：WinForms 桌面窗体单文件 exe（win-x64，带图标，framework-dependent，不打包运行库 dll）与 config 配置模板。双击 exe 打开窗体，内置抓取管道与可选 API。\",\"prerelease\":false,\"target_commitish\":\"${TARGET_COMMIT}\"}" 2>/dev/null) || HTTP_CODE="000"
 CREATE_RESP=$(cat "$RESP_FILE")
 if [ "$HTTP_CODE" != "200" ] && [ "$HTTP_CODE" != "201" ]; then
   echo "创建 Release 失败（HTTP ${HTTP_CODE}）：${CREATE_RESP}" >&2; exit 1

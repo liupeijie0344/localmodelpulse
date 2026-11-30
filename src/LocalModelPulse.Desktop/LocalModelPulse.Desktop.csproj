@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>LocalModelPulse.Desktop</RootNamespace>
+    <ApplicationIcon>../../app.ico</ApplicationIcon>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../app.ico" LogicalName="LocalModelPulse.Desktop.app.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../LocalModelPulse.Infrastructure/LocalModelPulse.Infrastructure.csproj" />
+    <ProjectReference Include="../LocalModelPulse.Worker/LocalModelPulse.Worker.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.0" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>

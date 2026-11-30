@@ -34,12 +34,29 @@ src/LocalModelPulse.Abstractions/    # IFeedSource / IEnricher / IArticleStore
 src/LocalModelPulse.Infrastructure/  # Syndication 抓取、AngleSharp 清洗、EF Core SQLite、Ollama 富化
 src/LocalModelPulse.Worker/          # 定时管道（BackgroundService + PeriodicTimer）
 src/LocalModelPulse.Api/             # Minimal API：/articles、/sources/health
+src/LocalModelPulse.Desktop/         # WinForms 桌面程序（托盘 + 主窗口 + 内置 Pipeline/API）
 tests/LocalModelPulse.Tests/         # URL 归一化单测
 ```
 
 ## 4. 本机跑起来
 
-前置：.NET 8 SDK；Ollama 可选（不装也能跑，自动走规则降级）。
+前置：.NET 8 SDK（桌面程序需 Windows + .NET 8 Desktop Runtime）；本地 LLM 可选（不装也能跑，自动走规则降级）。
+
+### 桌面程序（推荐，双击即用）
+
+```bash
+dotnet run --project src/LocalModelPulse.Desktop
+```
+
+ WinForms 窗口含：文章列表 / 信源健康 / 运行日志 / 设置，右下角托盘常驻。
+ - **立即抓取**：手动跑一轮管道
+ - **启动/停止定时**：按 `IntervalHours` 周期自动跑
+ - **启动/停止 API**：在程序内启用 `http://localhost:5000`，不必再单独开 API 进程
+ - **设置**：填 LLM 接口地址、模型名、API 密钥、抓取间隔、API 端口；保存在 `%APPDATA%/LocalModelPulse/settings.json`，**不进仓库、不进发布包**，重启程序生效
+
+默认接入本机 llama.cpp server 的 OpenAI 兼容接口：`http://192.168.24.32:8080`，模型 `dsv4`。接口类型填 `openai`；若改用 Ollama 原生接口则填 `ollama`。
+
+### 命令行 / 后台服务
 
 ```bash
 cd local-model-pulse
@@ -60,11 +77,9 @@ dotnet run --project src/LocalModelPulse.Api
 
 想让富化真正生效：
 
-```bash
-ollama pull qwen3:8b
-ollama serve
-# config/appsettings.json 里 Enrichment:Enabled = true
-```
+- 桌面程序：在「设置」页填接口地址、模型名和密钥，重启生效
+- 命令行：复制 `.env.example` 为 `.env`，填 `LMP_LLM_APIKEY`（`.env` 已被 gitignore），或设环境变量 `LMP_ENRICHMENT_APIKEY`
+- OpenAI 兼容端点（llama.cpp server / vLLM）：`Provider=openai`；Ollama 原生端点：`Provider=ollama`
 
 ## 5. Gitee 仓库与自动发版
 
@@ -96,12 +111,11 @@ rm -f ../.git-credentials-tmp
 
 ```
 LocalModelPulse-<version>.zip
-├─ worker/LocalModelPulse.Worker.exe   # 单文件，已嵌入应用图标
-├─ api/LocalModelPulse.Api.exe         # 单文件，已嵌入应用图标
-└─ config/                             # sources.yaml / appsettings.json
+├─ LocalModelPulse.Desktop.exe   # WinForms 窗体单文件，已嵌入应用图标
+└─ config/                       # sources.yaml / appsettings.json
 ```
 
-两个 exe 均为 `win-x64` **framework-dependent 单文件**：不附带 .NET 运行库 dll，目标机需安装 [.NET 8 Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)（x64）。从任意目录双击 exe 即可，程序会向上查找 `config/` 并在包根目录创建 `data/pulse.db`。
+exe 为 `win-x64` **framework-dependent 单文件**：不附带 .NET 运行库 dll，目标机需安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)（x64）。解压后双击 exe 即可打开窗体，程序会从 exe 目录或当前目录向上查找 `config/` 并在包根目录创建 `data/pulse.db`。密钥请在窗体「设置」页填写，保存在本机用户目录。
 
 ## 6. 路线图
 
@@ -111,8 +125,8 @@ LocalModelPulse-<version>.zip
 
 ## 7. 备注
 
-- 目标框架 `net8.0`（LTS），可整体改 `Directory.Build.props` 里的 `TargetFramework` 升到 `net10.0`。
+- 目标框架 `net8.0`（桌面项目为 `net8.0-windows`，需 Windows Desktop Runtime），可整体升级。
 - 原型期用 `EnsureCreatedAsync` 建库，上生产前换 Migrations。
-- 本骨架在生成环境未做 `dotnet build` 验证；首次 restore 后若有包版本告警，把报错贴回来即可。
+- 本地 NuGet 若配置了不通的私有源会导致 restore 403；Gitee Go 构建机走 nuget.org 正常。
 
 License: MIT

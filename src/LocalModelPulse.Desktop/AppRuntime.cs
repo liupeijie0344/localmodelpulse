@@ -1,0 +1,236 @@
+using LocalModelPulse.Abstractions;
+using LocalModelPulse.Domain;
+using LocalModelPulse.Infrastructure;
+using LocalModelPulse.Worker;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace LocalModelPulse.Desktop;
+
+/// <summary>
+/// 桌面程序的运行时：把 Worker 的依赖注入与 Pipeline 原样搬进来，
+/// 额外提供内置 Minimal API（默认关闭，可在窗体里开启）。
+/// </summary>
+public sealed class AppRuntime : IDisposable
+{
+    private readonly ServiceProvider _services;
+    private WebApplication? _api;
+    private readonly int _apiPort;
+    private CancellationTokenSource? _schedulerCts;
+    private Task? _schedulerTask;
+
+    public event Action<string>? Log;
+    public event Action? StateChanged;
+
+    public string DbPath { get; }
+    public string SourcesFile { get; }
+    public string Provider { get; }
+    public string Model { get; }
+    public int IntervalHours { get; }
+    public bool SchedulerRunning => _schedulerTask is { IsCompleted: false };
+    public bool ApiRunning => _api is not null;
+    public int ApiPort => _apiPort;
+
+    public AppRuntime()
+    {
+        var cfg = AppSettings.Instance;
+        // 用户级设置（%APPDATA%，含密钥）优先于仓库内 config
+        var user = UserSettings.Load();
+
+        DbPath = RepoPaths.EnsureDataFile(cfg.Get("Storage", "DbPath", "data/pulse.db"));
+        SourcesFile = RepoPaths.Resolve(cfg.Get("Pipeline", "SourcesFile", "config/sources.yaml"));
+        Provider = user?.Provider ?? cfg.Get("Enrichment", "Provider", "ollama");
+        Model = user?.Model ?? cfg.Get("Enrichment", "Model", "dsv4");
+        IntervalHours = Math.Max(1, user?.IntervalHours ?? cfg.GetInt("Pipeline", "IntervalHours", 6));
+        _apiPort = Math.Clamp(user?.ApiPort ?? cfg.GetInt("Api", "Port", 5000), 1, 65535);
+
+        var maxConcurrency = Math.Max(1, cfg.GetInt("Pipeline", "MaxConcurrency", 4));
+        var bodyLimit = Math.Max(500, cfg.GetInt("Pipeline", "BodyLimit", 4000));
+        var httpTimeout = Math.Max(5, cfg.GetInt("Http", "TimeoutSeconds", 20));
+        var userAgent = cfg.Get("Http", "UserAgent", "LocalModelPulse/1.0");
+        var baseUrl = user?.BaseUrl ?? cfg.Get("Enrichment", "BaseUrl", "http://192.168.24.32:8080");
+        var apiKey = user?.ApiKey ?? cfg.Get("Enrichment", "ApiKey", "");
+        var enrichEnabled = cfg.GetBool("Enrichment", "Enabled", true);
+        var enrichTimeout = Math.Max(5, user?.TimeoutSeconds ?? cfg.GetInt("Enrichment", "TimeoutSeconds", 40));
+
+        var services = new ServiceCollection();
+        services.AddLogging(b =>
+        {
+            b.SetMinimumLevel(LogLevel.Information);
+            b.AddProvider(new UiLogProvider(OnLog));
+        });
+        services.AddDbContext<AppDbContext>(o => o.UseSqlite($"Data Source={DbPath}"));
+        services.AddHttpClient("feeds", c => c.Timeout = TimeSpan.FromSeconds(httpTimeout));
+        services.AddHttpClient("ollama", c => c.Timeout = TimeSpan.FromSeconds(enrichTimeout + 5));
+        services.AddHttpClient("llm", c => c.Timeout = TimeSpan.FromSeconds(enrichTimeout + 5));
+        services.AddSingleton<IHtmlCleaner, AngleSharpHtmlCleaner>();
+        services.AddSingleton<ISourceLoader, YamlSourceLoader>();
+        services.AddSingleton<RuleBasedEnricher>();
+        services.AddSingleton<IEnricher>(sp =>
+        {
+            if (!enrichEnabled) return sp.GetRequiredService<RuleBasedEnricher>();
+            var fallback = sp.GetRequiredService<RuleBasedEnricher>();
+            return Provider.Equals("openai", StringComparison.OrdinalIgnoreCase)
+                ? new OpenAiCompatibleEnricher(
+                    sp.GetRequiredService<IHttpClientFactory>(), fallback,
+                    sp.GetRequiredService<ILogger<OpenAiCompatibleEnricher>>(),
+                    baseUrl, Model, apiKey, enrichTimeout)
+                : new OllamaEnricher(
+                    sp.GetRequiredService<IHttpClientFactory>(), fallback,
+                    sp.GetRequiredService<ILogger<OllamaEnricher>>(),
+                    baseUrl, Model, enrichTimeout);
+        });
+        services.AddScoped<IArticleStore, ArticleStore>();
+        services.AddSingleton(new PipelineOptions(SourcesFile, userAgent, maxConcurrency, bodyLimit));
+        services.AddSingleton<Pipeline>();
+
+        _services = services.BuildServiceProvider();
+
+        using (var scope = _services.CreateScope())
+            scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
+
+        Log?.Invoke($"就绪：{Provider} / {Model}，数据库 {DbPath}");
+    }
+
+    private void OnLog(string message) => Log?.Invoke(message);
+
+    private void RaiseState() => StateChanged?.Invoke();
+
+    public async Task RunOnceAsync(CancellationToken ct = default)
+    {
+        Log?.Invoke("=== 开始抓取 ===");
+        try
+        {
+            using var scope = _services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<Pipeline>().RunOnceAsync(ct);
+            Log?.Invoke("=== 抓取完成 ===");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            Log?.Invoke("抓取已取消");
+        }
+        catch (Exception ex)
+        {
+            Log?.Invoke($"抓取失败：{ex.Message}");
+        }
+    }
+
+    public void StartScheduler()
+    {
+        if (SchedulerRunning) return;
+        _schedulerCts = new CancellationTokenSource();
+        var ct = _schedulerCts.Token;
+        _schedulerTask = Task.Run(async () =>
+        {
+            Log?.Invoke($"定时抓取已启动，每 {IntervalHours} 小时一轮");
+            await RunOnceAsync(ct); // 启动即跑一轮
+            using var timer = new PeriodicTimer(TimeSpan.FromHours(IntervalHours));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(ct))
+                    await RunOnceAsync(ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            Log?.Invoke("定时抓取已停止");
+            RaiseState();
+        });
+        RaiseState();
+    }
+
+    public void StopScheduler()
+    {
+        _schedulerCts?.Cancel();
+        RaiseState();
+    }
+
+    public async Task<int> ArticleCountAsync(CancellationToken ct = default)
+    {
+        await using var scope = _services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Articles.CountAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<Article>> RecentArticlesAsync(int take, CancellationToken ct = default)
+    {
+        using var scope = _services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IArticleStore>().RecentAsync(take, ct);
+    }
+
+    public async Task<IReadOnlyList<FetchCursor>> HealthAsync(CancellationToken ct = default)
+    {
+        using var scope = _services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IArticleStore>().HealthAsync(ct);
+    }
+
+    public async Task StartApiAsync()
+    {
+        if (_api is not null) return;
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls($"http://localhost:{_apiPort}");
+        builder.Logging.ClearProviders();
+        builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite($"Data Source={DbPath}"));
+        builder.Services.AddScoped<IArticleStore, ArticleStore>();
+
+        var app = builder.Build();
+        app.MapGet("/", () => Results.Ok(new
+        {
+            name = "LocalModelPulse",
+            endpoints = new[] { "/articles?take=30", "/sources/health" }
+        }));
+        app.MapGet("/articles", async (int? take, IArticleStore store, CancellationToken ct) =>
+            Results.Ok(await store.RecentAsync(take ?? 30, ct)));
+        app.MapGet("/sources/health", async (AppDbContext db, CancellationToken ct) =>
+            Results.Ok(await db.Cursors.AsNoTracking().OrderBy(c => c.SourceId)
+                .Select(c => new
+                {
+                    c.SourceId, c.Health, c.ConsecutiveFailures,
+                    c.LastFetchedAt, c.LastSeenPublishedAt
+                }).ToListAsync(ct)));
+
+        await app.StartAsync();
+        _api = app;
+        Log?.Invoke($"内置 API 已启动：http://localhost:{_apiPort}");
+        RaiseState();
+    }
+
+    public async Task StopApiAsync()
+    {
+        if (_api is null) return;
+        var old = _api;
+        _api = null;
+        await old.StopAsync();
+        await old.DisposeAsync();
+        Log?.Invoke("内置 API 已停止");
+        RaiseState();
+    }
+
+    public void Dispose()
+    {
+        _schedulerCts?.Cancel();
+        _api?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        _services.Dispose();
+    }
+
+    private sealed class UiLogProvider : ILoggerProvider
+    {
+        private readonly Action<string> _sink;
+        public UiLogProvider(Action<string> sink) => _sink = sink;
+        public ILogger CreateLogger(string categoryName) => new UiLogger(_sink);
+        public void Dispose() { }
+
+        private sealed class UiLogger : ILogger
+        {
+            private readonly Action<string> _sink;
+            public UiLogger(Action<string> sink) => _sink = sink;
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
+                Exception? exception, Func<TState, Exception?, string> formatter) =>
+                _sink(formatter(state, exception));
+        }
+    }
+}
