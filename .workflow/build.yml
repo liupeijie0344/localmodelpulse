@@ -1,0 +1,45 @@
+version: '1.0'
+name: local-model-pulse-build
+displayName: 构建、测试与自动发版
+
+# 必填：声明要注入到构建环境的通用变量（密文），否则脚本读到空字符串。
+# 只用一个变量名；令牌绝不作为命令行参数传给脚本（会被回显到构建日志）。
+ref_variable:
+  - RELEASE_TOKEN
+
+triggers:
+  trigger: auto
+  push:
+    # 用 branch push 触发，发版与否由 VERSION 决定（比 tag 触发可靠）
+    branches:
+      precise:
+        - main
+        - master
+
+stages:
+  - name: build
+    displayName: 构建测试打包发版
+    strategy: naturally
+    trigger: auto
+    steps:
+      - step: build@dotnet
+        name: build_main
+        displayName: dotnet build / test / publish
+        dotnetVersion: '9.0'
+        commands:
+          # 诊断：只打印变量名与长度，绝不打印明文
+          - echo "[诊断] 含 TOKEN 的环境变量:" && (env | grep -iE 'TOKEN' | cut -d= -f1 | sort || true) && echo "[诊断] RELEASE_TOKEN 长度=${#RELEASE_TOKEN}"
+          - dotnet build LocalModelPulse.sln --configuration Release
+          - dotnet test LocalModelPulse.sln --configuration Release --no-build
+          # 发布 Worker + API；linux-x64 显式 RID 确保生成可执行文件。
+          # 打包 + 发版合并为一条命令，避免多条 command 的 cd 污染工作目录。
+          - mkdir -p out/package/worker out/package/api && dotnet publish src/LocalModelPulse.Worker/LocalModelPulse.Worker.csproj -c Release -f net8.0 -r linux-x64 --self-contained false -o out/package/worker && dotnet publish src/LocalModelPulse.Api/LocalModelPulse.Api.csproj -c Release -f net8.0 -r linux-x64 --self-contained false -o out/package/api && cp -r config out/package/ && (cd out/package && zip -r ../LocalModelPulse-$(tr -d '[:space:]' < ../../VERSION).zip .) && bash scripts/release.sh ./out/LocalModelPulse-$(tr -d '[:space:]' < VERSION).zip
+        artifacts:
+          - name: LocalModelPulse
+            # 直接传 zip，别传目录 + type:.tar.gz（会多一层解压）
+            path:
+              - ./out/LocalModelPulse-*.zip
+        caches:
+          - ~/.nuget/packages
+        strategy:
+          retry: '1'

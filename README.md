@@ -66,27 +66,33 @@ ollama serve
 # config/appsettings.json 里 Enrichment:Enabled = true
 ```
 
-## 5. 推到 GitHub
+## 5. Gitee 仓库与自动发版
 
-仓库：`liupeijie0344/localmodelpulse`，默认分支 `main`。**推荐用 SSH，别把令牌写进 remote URL**（写进去会明文留在 `.git/config`）：
+仓库：`https://gitee.com/liupj0302/local-model-pulse.git`（私有），默认分支 `main`。
 
-```bash
-git init -b main
-git add .
-git commit -m "chore: init LocalModelPulse skeleton"
-git remote add origin git@github.com:liupeijie0344/localmodelpulse.git
-git push -u origin main
-```
-
-HTTPS + 细粒度 PAT（Fine-grained personal access token，只勾这一个仓库的 `Contents: Read & Write`）：
+**别把令牌写进 remote URL**（会明文留在 `.git/config`）。HTTPS + 私人令牌推送时，用临时凭据文件，用完删除：
 
 ```bash
-git remote add origin https://github.com/liupeijie0344/localmodelpulse.git
-git config --global credential.helper 'cache --timeout=3600'
-git push -u origin main   # 用户名填 GitHub 用户名，密码栏粘贴 PAT
+git remote add origin https://gitee.com/liupj0302/local-model-pulse.git
+printf 'https://<用户名>:<私人令牌>@gitee.com\n' > ../.git-credentials-tmp
+git -c credential.helper="store --file=../.git-credentials-tmp" push -u origin main
+rm -f ../.git-credentials-tmp
 ```
 
-Windows 可用 Git Credential Manager 替代 `cache`。任何情况下都不要把令牌提交进仓库、写进脚本或贴在聊天里。
+任何情况下都不要把令牌提交进仓库、写进脚本或贴在聊天里。
+
+### 发版流程
+
+改版本 + push 即发版，不依赖 tag 触发：
+
+1. 修改根目录 `VERSION`（格式 `x.y.z`，如 `1.0.0`）。
+2. `git add VERSION && git commit -m "chore: release v1.0.0" && git push`。
+3. Gitee Go 流水线（`build.yml`）自动执行 `build` → `test` → `publish` → 打包 `LocalModelPulse-<version>.zip`，再由 `scripts/release.sh` 创建 tag 和 Release 并上传附件。
+4. 幂等：同一个 `VERSION` 重复 push 不会重复发版；PR 构建不会发版。
+
+需要在 Gitee Go 里把私人令牌配置为**密文通用变量** `RELEASE_TOKEN`（需有该仓库 Release 与tag的写权限）。流水线通过 `ref_variable` 注入，脚本从环境变量读取，令牌不进命令行参数。
+
+发布包内容：`worker/`（Worker 服务）、`api/`（Minimal API）、`config/`（配置模板），均为 `linux-x64` framework-dependent，目标机需要 .NET 8 运行时。
 
 ## 6. 路线图
 
