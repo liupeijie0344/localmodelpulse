@@ -6,8 +6,9 @@ echo "=== 构建 LocalModelPulse ==="
 dotnet build LocalModelPulse.sln --configuration Release
 
 echo "=== 运行单元测试 ==="
-# 不带 --no-build：构建失败时不会出现 vstest 收到无效 dll 参数的误导性报错
-dotnet test LocalModelPulse.sln --configuration Release
+# 不带 --no-build：构建失败时不会出现 vstest 收到无效 dll 参数的误导性报错。
+# Gitee Go 只装了 .NET 9 运行时，net8.0 的 testhost 需要 Major roll-forward 才能启动。
+DOTNET_ROLL_FORWARD=Major dotnet test LocalModelPulse.sln --configuration Release
 
 echo "=== 发布 Worker / API 并打包 ==="
 mkdir -p out/package/worker out/package/api
