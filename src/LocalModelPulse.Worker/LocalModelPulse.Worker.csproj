@@ -3,6 +3,9 @@
     <OutputType>Exe</OutputType>
     <RootNamespace>LocalModelPulse.Worker</RootNamespace>
     <ApplicationIcon>../../app.ico</ApplicationIcon>
+    <!-- Desktop 项目引用本 Exe 复用 Pipeline；带 RID 发布时必须显式 framework-dependent，
+         否则 SDK 会推断为 self-contained 并触发 NETSDK1151。 -->
+    <SelfContained>false</SelfContained>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../LocalModelPulse.Infrastructure/LocalModelPulse.Infrastructure.csproj" />
