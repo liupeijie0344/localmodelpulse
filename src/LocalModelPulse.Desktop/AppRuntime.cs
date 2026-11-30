@@ -62,6 +62,11 @@ public sealed class AppRuntime : IDisposable
         services.AddLogging(b =>
         {
             b.SetMinimumLevel(LogLevel.Information);
+            // 框架内部日志降噪：EF Core 的 SQL 语句、HttpClient 的请求生命周期都是 Information 级，
+            // 会把业务日志淹没。这些分类只保留 Warning 及以上（出错仍会显示）。
+            b.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
+            b.AddFilter("System.Net.Http", LogLevel.Warning);
+            b.AddFilter("Microsoft.Extensions.Http", LogLevel.Warning);
             b.AddProvider(new UiLogProvider(OnLog));
         });
         services.AddDbContext<AppDbContext>(o => o.UseSqlite($"Data Source={DbPath}"));
