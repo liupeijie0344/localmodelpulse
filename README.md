@@ -111,11 +111,15 @@ rm -f ../.git-credentials-tmp
 
 ```
 LocalModelPulse-<version>.zip
-├─ LocalModelPulse.Desktop.exe   # WinForms 窗体单文件，已嵌入应用图标
+├─ LocalModelPulse.Desktop.exe   # WinForms 窗体入口，已嵌入应用图标
+├─ LocalModelPulse.Desktop.dll   # 主程序集（与 exe 同目录，勿单独移走）
+├─ LocalModelPulse.*.dll         # 应用依赖 dll（Pipeline / Infrastructure / EF Core 等）
+├─ e_sqlite3.dll                 # SQLite 原生库，必须与 exe 同目录
+├─ .env.example                  # 可选：外部配置 LLM 接口/密钥的模板
 └─ config/                       # sources.yaml / appsettings.json
 ```
 
-exe 为 `win-x64` **framework-dependent 单文件**：不附带 .NET 运行库 dll，目标机需安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)（x64）。解压后双击 exe 即可打开窗体，程序会从 exe 目录或当前目录向上查找 `config/` 并在包根目录创建 `data/pulse.db`。密钥请在窗体「设置」页填写，保存在本机用户目录。
+exe 为 `win-x64` **framework-dependent**（非单文件）：应用 dll 作为独立文件与 exe 同目录，.NET 运行库本身不附带，目标机需安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)（x64）。**请整个压缩包一起解压**，不要只把 exe 拖出来——exe 需要同目录的 dll 才能启动。解压后双击 `LocalModelPulse.Desktop.exe` 即可打开窗体（不是 `LocalModelPulse.Worker.exe`，后者已不随包发布）。程序会从 exe 目录或当前目录向上查找 `config/` 并在包根目录创建 `data/pulse.db`。密钥请在窗体「设置」页填写，保存在本机用户目录。
 
 ## 6. 路线图
 
