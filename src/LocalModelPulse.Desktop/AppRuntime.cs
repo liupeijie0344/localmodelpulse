@@ -279,8 +279,15 @@ public sealed class AppRuntime : IDisposable
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
             public bool IsEnabled(LogLevel logLevel) => true;
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
-                Exception? exception, Func<TState, Exception?, string> formatter) =>
-                _sink(formatter(state, exception));
+                Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                var text = formatter(state, exception);
+                // 日志过滤器会丢掉 exception 对象，这里把异常类型/消息拼进文本，
+                // 否则「LLM 富化不可用，回退规则打分」看不到超时/HTTP 状态码等真正原因。
+                if (exception is not null)
+                    text += $" | {exception.GetType().Name}: {exception.Message.Replace(Environment.NewLine, " ")}";
+                _sink(text);
+            }
         }
     }
 }

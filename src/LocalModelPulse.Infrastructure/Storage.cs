@@ -80,10 +80,14 @@ public sealed class ArticleStore : IArticleStore
     }
 
     public async Task<IReadOnlyList<Article>> RecentAsync(int take, CancellationToken ct)
-        => await _db.Articles.AsNoTracking()
-            .OrderByDescending(a => a.PublishedAt)
+    {
+        // SQLite provider 不支持在 ORDER BY 里直接排 DateTimeOffset（会抛异常）。
+        // 文章量有限，先取回再按发布时间客户端排序，取前 N 条。
+        var all = await _db.Articles.AsNoTracking().ToListAsync(ct);
+        return all.OrderByDescending(a => a.PublishedAt)
             .Take(Math.Clamp(take, 1, 200))
-            .ToListAsync(ct);
+            .ToList();
+    }
 
     public async Task<IReadOnlyList<FetchCursor>> HealthAsync(CancellationToken ct)
         => await _db.Cursors.AsNoTracking()
