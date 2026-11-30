@@ -1,0 +1,41 @@
+# .NET
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+*.user
+*.suo
+.vs/
+.vscode/
+.idea/
+TestResults/
+coverage*.json
+coverage*.xml
+
+# 本地数据
+data/
+*.db
+*.db-wal
+*.db-shm
+*.db-shm-wal
+
+# 机密：绝不入库
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+config/appsettings.local.json
+*.pfx
+*.snk
+*.key
+*.pem
+
+# 产物
+artifacts/
+*.nupkg
+*.zip
+logs/
+
+# OS
+.DS_Store
+Thumbs.db

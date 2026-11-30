@@ -1,0 +1,147 @@
+using System.Text;
+using System.Text.Json;
+using LocalModelPulse.Abstractions;
+using LocalModelPulse.Domain;
+using Microsoft.Extensions.Logging;
+
+namespace LocalModelPulse.Infrastructure;
+
+/// <summary>Ollama 挂了也必须能出数据：所有失败都回退到这里。</summary>
+public sealed class RuleBasedEnricher : IEnricher
+{
+    private static readonly string[] Vocabulary =
+    [
+        "gguf", "量化", "quantization", "llama.cpp", "ollama", "lm studio", "localai",
+        "vllm", "sglang", "open webui", "unsloth", "whisper.cpp", "cuda", "metal",
+        "vulkan", "rocm", "benchmark", "评测", "tutorial", "教程", "release", "发布",
+        "arxiv", "paper", "edge", "on-device", "context window"
+    ];
+
+    public Task<EnrichmentResult> EnrichAsync(Article draft, string plainText, CancellationToken ct)
+    {
+        var hay = (draft.Title + " " + plainText).ToLowerInvariant();
+
+        var tags = Vocabulary
+            .Where(w => hay.Contains(w, StringComparison.Ordinal))
+            .Distinct()
+            .Take(5)
+            .ToArray();
+
+        var kind = ArticleKind.BlogPost;
+        if (draft.SourceId.Contains("release", StringComparison.OrdinalIgnoreCase)) kind = ArticleKind.Release;
+        else if (draft.SourceId.Contains("arxiv", StringComparison.OrdinalIgnoreCase)) kind = ArticleKind.Paper;
+        else if (draft.SourceId.Contains("localllama", StringComparison.OrdinalIgnoreCase)
+              || draft.SourceId.Contains("hn-", StringComparison.OrdinalIgnoreCase)) kind = ArticleKind.CommunityPost;
+
+        if (kind == ArticleKind.Release && hay.Contains("gguf")) kind = ArticleKind.ModelRelease;
+        if (hay.Contains("benchmark") || hay.Contains("评测")) kind = ArticleKind.Benchmark;
+        if (hay.Contains("tutorial") || hay.Contains("教程")) kind = ArticleKind.Tutorial;
+
+        var bonus = draft.SourceId.Contains("release", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
+        var score = Math.Clamp(1 + tags.Length + bonus, 1, 5);
+
+        var summary = plainText.Length > 120 ? plainText[..120] + "…" : plainText;
+        if (string.IsNullOrWhiteSpace(summary)) summary = draft.Title;
+
+        return Task.FromResult(new EnrichmentResult(summary, kind, tags, score, "rule"));
+    }
+}
+
+/// <summary>直接打本机 Ollama /api/chat，不引额外 SDK，便于离线运行。</summary>
+public sealed class OllamaEnricher : IEnricher
+{
+    private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
+
+    private readonly IHttpClientFactory _http;
+    private readonly IEnricher _fallback;
+    private readonly ILogger<OllamaEnricher> _log;
+    private readonly string _baseUrl;
+    private readonly string _model;
+    private readonly int _timeoutSeconds;
+
+    public OllamaEnricher(
+        IHttpClientFactory http,
+        IEnricher fallback,
+        ILogger<OllamaEnricher> log,
+        string baseUrl,
+        string model,
+        int timeoutSeconds)
+    {
+        _http = http;
+        _fallback = fallback;
+        _log = log;
+        _baseUrl = baseUrl.TrimEnd('/');
+        _model = model;
+        _timeoutSeconds = timeoutSeconds;
+    }
+
+    public async Task<EnrichmentResult> EnrichAsync(Article draft, string plainText, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(_timeoutSeconds));
+
+        try
+        {
+            var prompt = $"""
+你是本地大模型生态的资讯编辑。只输出一个 JSON 对象，不要任何解释或 Markdown 代码块。
+字段：summary(≤60 字中文摘要)、kind(Release|ModelRelease|BlogPost|CommunityPost|Paper|Benchmark|Tutorial)、
+tags(从词表选 0-5 个)、score(1-5 整数，越值得本地部署开发者关注越高)。
+词表：GGUF/量化/推理引擎/模型发布/硬件适配/评测/教程/社区讨论/上下文/边缘推理。
+
+标题：{draft.Title}
+来源：{draft.SourceId}
+正文：{Truncate(plainText, 4000)}
+""";
+
+            var payload = new
+            {
+                model = _model,
+                stream = false,
+                format = "json",
+                options = new { temperature = 0.1 },
+                messages = new[] { new { role = "user", content = prompt } }
+            };
+
+            var client = _http.CreateClient("ollama");
+            using var content = new StringContent(
+                JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+            using var resp = await client.PostAsync($"{_baseUrl}/api/chat", content, cts.Token);
+            resp.EnsureSuccessStatusCode();
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(cts.Token));
+            var raw = doc.RootElement.GetProperty("message").GetProperty("content").GetString();
+            if (string.IsNullOrWhiteSpace(raw)) throw new JsonException("Ollama 返回空内容");
+
+            var dto = JsonSerializer.Deserialize<Dto>(raw, JsonOpts)
+                      ?? throw new JsonException("无法反序列化富化结果");
+
+            Enum.TryParse<ArticleKind>(dto.kind, ignoreCase: true, out var kind);
+            return new EnrichmentResult(
+                dto.summary,
+                kind,
+                dto.tags ?? [],
+                Math.Clamp(dto.score, 1, 5),
+                _model);
+        }
+        catch (Exception ex) when (ex is HttpRequestException
+                                    or TaskCanceledException
+                                    or OperationCanceledException
+                                    or JsonException
+                                    or KeyNotFoundException
+                                    or InvalidOperationException)
+        {
+            _log.LogWarning(ex, "Ollama 富化不可用，回退规则打分：{Title}", draft.Title);
+            return await _fallback.EnrichAsync(draft, plainText, ct);
+        }
+    }
+
+    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
+
+    private sealed class Dto
+    {
+        public string? summary { get; set; }
+        public string? kind { get; set; }
+        public string[]? tags { get; set; }
+        public int score { get; set; }
+    }
+}

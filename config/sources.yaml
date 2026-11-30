@@ -1,0 +1,71 @@
+# 加源只改这个文件，不需要重新编译。
+# kind: Rss | Atom | GithubReleaseAtom | HuggingFaceModels（后两者 P1 扩展）
+# tier: T1（官方一手） / T2（社区与媒体）
+sources:
+  - id: ollama-releases
+    kind: GithubReleaseAtom
+    url: https://github.com/ollama/ollama/releases.atom
+    tier: T1
+    tags: [runtime, ollama]
+  - id: llamacpp-releases
+    kind: GithubReleaseAtom
+    url: https://github.com/ggml-org/llama.cpp/releases.atom
+    tier: T1
+    tags: [runtime, gguf, quantization]
+  - id: vllm-releases
+    kind: GithubReleaseAtom
+    url: https://github.com/vllm-project/vllm/releases.atom
+    tier: T1
+    tags: [runtime, serving]
+  - id: localai-releases
+    kind: GithubReleaseAtom
+    url: https://github.com/mudler/LocalAI/releases.atom
+    tier: T1
+    tags: [runtime, localai]
+  - id: openwebui-releases
+    kind: GithubReleaseAtom
+    url: https://github.com/open-webui/open-webui/releases.atom
+    tier: T1
+    tags: [ui, openwebui]
+  - id: hf-blog
+    kind: Rss
+    url: https://huggingface.co/blog/feed.xml
+    tier: T1
+    tags: [blog, huggingface]
+    includeKeywords: [GGUF, quantization, llama.cpp, local, inference, Ollama, vLLM]
+  - id: qwen-blog
+    kind: Rss
+    url: https://qwenlm.github.io/blog/index.xml
+    tier: T1
+    tags: [blog, qwen]
+    includeKeywords: [Qwen, GGUF, local, deploy, quantization]
+  - id: simonwillison
+    kind: Atom
+    url: https://simonwillison.net/atom/everything/
+    tier: T2
+    tags: [blog, analysis]
+    includeKeywords: [llm, local, GGUF, llama, model, ollama]
+  - id: nvidia-techblog
+    kind: Rss
+    url: https://developer.nvidia.com/blog/feed/
+    tier: T1
+    tags: [blog, hardware]
+    includeKeywords: [inference, TensorRT, LLM, quantization, edge]
+  - id: arxiv-cs-cl
+    kind: Atom
+    url: https://rss.arxiv.org/rss/cs.CL
+    tier: T1
+    tags: [paper]
+    includeKeywords: [quantization, local, inference, edge, on-device]
+  - id: localllama
+    kind: Rss
+    url: https://www.reddit.com/r/LocalLLaMA/.rss
+    tier: T2
+    tags: [community, reddit]
+    minScore: 0
+  - id: hn-llm
+    kind: Rss
+    url: https://hnrss.org/newest?q=LLM+OR+GGUF+OR+llama.cpp
+    tier: T2
+    tags: [community, hackernews]
+    minScore: 0

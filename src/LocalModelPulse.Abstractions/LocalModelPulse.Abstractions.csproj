@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>LocalModelPulse.Abstractions</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../LocalModelPulse.Domain/LocalModelPulse.Domain.csproj" />
+  </ItemGroup>
+</Project>
