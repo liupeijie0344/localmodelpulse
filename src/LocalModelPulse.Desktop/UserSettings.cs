@@ -12,7 +12,12 @@ public sealed class UserSettings
     public string BaseUrl { get; set; } = "http://192.168.24.32:8080";
     public string Model { get; set; } = "dsv4";
     public string ApiKey { get; set; } = "";
-    public int TimeoutSeconds { get; set; } = 40;
+    /// <summary>设置文件版本：旧文件缺少此字段（反序列化为 0），用于迁移旧超时默认值。</summary>
+    public int SettingsVersion { get; set; } = 2;
+    /// <summary>LLM 富化超时（秒）。</summary>
+    public int TimeoutSeconds { get; set; } = 90;
+    /// <summary>RSS/Atom 抓取超时（秒）。</summary>
+    public int FeedTimeoutSeconds { get; set; } = 45;
     public int IntervalHours { get; set; } = 6;
     public int ApiPort { get; set; } = 5000;
 

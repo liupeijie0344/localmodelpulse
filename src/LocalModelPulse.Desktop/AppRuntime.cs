@@ -19,6 +19,7 @@ namespace LocalModelPulse.Desktop;
 public sealed class AppRuntime : IDisposable
 {
     private readonly ServiceProvider _services;
+    private readonly SemaphoreSlim _runGate = new(1, 1);
     private WebApplication? _api;
     private readonly int _apiPort;
     private CancellationTokenSource? _schedulerCts;
@@ -37,6 +38,8 @@ public sealed class AppRuntime : IDisposable
     public string Provider { get; }
     public string Model { get; }
     public int IntervalHours { get; }
+    public int FeedTimeoutSeconds { get; }
+    public int EnrichTimeoutSeconds { get; }
     public int SourceCount { get; }
     public bool SchedulerRunning => _schedulerTask is { IsCompleted: false };
     public bool ApiRunning => _api is not null;
@@ -57,12 +60,21 @@ public sealed class AppRuntime : IDisposable
 
         var maxConcurrency = Math.Max(1, cfg.GetInt("Pipeline", "MaxConcurrency", 4));
         var bodyLimit = Math.Max(500, cfg.GetInt("Pipeline", "BodyLimit", 4000));
-        var httpTimeout = Math.Max(5, cfg.GetInt("Http", "TimeoutSeconds", 20));
+        // 旧版 settings.json 没有 SettingsVersion，且写死了 40/20 秒旧默认值；
+        // 升级后优先用 config 的新默认值，只有 v2+ 的用户显式设置才覆盖。
+        var migrated = user is { SettingsVersion: >= 2 };
+        var httpTimeout = Math.Max(5, migrated
+            ? user!.FeedTimeoutSeconds
+            : cfg.GetInt("Http", "TimeoutSeconds", 45));
         var userAgent = cfg.Get("Http", "UserAgent", "LocalModelPulse/1.0");
         var baseUrl = user?.BaseUrl ?? cfg.Get("Enrichment", "BaseUrl", "http://192.168.24.32:8080");
         var apiKey = user?.ApiKey ?? cfg.Get("Enrichment", "ApiKey", "");
         var enrichEnabled = cfg.GetBool("Enrichment", "Enabled", true);
-        var enrichTimeout = Math.Max(5, user?.TimeoutSeconds ?? cfg.GetInt("Enrichment", "TimeoutSeconds", 40));
+        var enrichTimeout = Math.Max(5, migrated
+            ? user!.TimeoutSeconds
+            : cfg.GetInt("Enrichment", "TimeoutSeconds", 90));
+        FeedTimeoutSeconds = httpTimeout;
+        EnrichTimeoutSeconds = enrichTimeout;
 
         var services = new ServiceCollection();
         services.AddLogging(b =>
@@ -129,6 +141,14 @@ public sealed class AppRuntime : IDisposable
 
     public async Task RunOnceAsync(CancellationToken ct = default)
     {
+        // 单飞：定时与手动「立即抓取」可能同时触发，不能让同一批信源并发跑两轮，
+        // 否则会看到同一源两次失败/两次「新增 0」，还会把 LLM 请求量翻倍。
+        if (!await _runGate.WaitAsync(0, ct))
+        {
+            Log?.Invoke("已有一轮抓取在进行中，跳过本次触发");
+            return;
+        }
+
         Log?.Invoke("=== 开始抓取 ===");
         try
         {
@@ -146,6 +166,7 @@ public sealed class AppRuntime : IDisposable
         }
         finally
         {
+            _runGate.Release();
             DataChanged?.Invoke();
         }
     }
@@ -262,6 +283,7 @@ public sealed class AppRuntime : IDisposable
     {
         _schedulerCts?.Cancel();
         _api?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        _runGate.Dispose();
         _services.Dispose();
     }
 

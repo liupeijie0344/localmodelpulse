@@ -34,6 +34,8 @@ public sealed class MainForm : Form
     private readonly TextBox _txtBaseUrl = new() { Dock = DockStyle.Fill };
     private readonly TextBox _txtModel = new() { Dock = DockStyle.Fill };
     private readonly TextBox _txtApiKey = new() { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
+    private readonly TextBox _txtEnrichTimeout = new() { Dock = DockStyle.Fill };
+    private readonly TextBox _txtFeedTimeout = new() { Dock = DockStyle.Fill };
     private readonly TextBox _txtInterval = new() { Dock = DockStyle.Fill };
     private readonly TextBox _txtPort = new() { Dock = DockStyle.Fill };
     private bool _reallyExit;
@@ -156,16 +158,19 @@ public sealed class MainForm : Form
     private Control BuildSettingsPanel()
     {
         var current = UserSettings.Load();
+        var settingsV2 = current is { SettingsVersion: >= 2 };
         _txtProvider.Text = current?.Provider ?? _runtime.Provider;
         _txtBaseUrl.Text = current?.BaseUrl ?? "http://192.168.24.32:8080";
         _txtModel.Text = current?.Model ?? _runtime.Model;
         _txtApiKey.Text = current?.ApiKey ?? "";
+        _txtEnrichTimeout.Text = (settingsV2 ? current!.TimeoutSeconds : _runtime.EnrichTimeoutSeconds).ToString();
+        _txtFeedTimeout.Text = (settingsV2 ? current!.FeedTimeoutSeconds : _runtime.FeedTimeoutSeconds).ToString();
         _txtInterval.Text = (current?.IntervalHours ?? _runtime.IntervalHours).ToString();
         _txtPort.Text = (current?.ApiPort ?? _runtime.ApiPort).ToString();
 
         var grid = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 8, Padding = new Padding(16),
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 10, Padding = new Padding(16),
             AutoScroll = true
         };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
@@ -181,20 +186,27 @@ public sealed class MainForm : Form
         Row(1, "接口地址", _txtBaseUrl);
         Row(2, "模型名称", _txtModel);
         Row(3, "API 密钥", _txtApiKey);
-        Row(4, "抓取间隔(小时)", _txtInterval);
-        Row(5, "API 端口", _txtPort);
+        Row(4, "LLM 超时(秒)", _txtEnrichTimeout);
+        Row(5, "抓取超时(秒)", _txtFeedTimeout);
+        Row(6, "抓取间隔(小时)", _txtInterval);
+        Row(7, "API 端口", _txtPort);
 
         var save = new Button { Text = "保存设置（重启生效）", Dock = DockStyle.Fill, Height = 36 };
         save.Click += (_, _) =>
         {
             if (!int.TryParse(_txtInterval.Text, out var interval) || interval < 1) interval = 6;
             if (!int.TryParse(_txtPort.Text, out var port) || port < 1 || port > 65535) port = 5000;
+            if (!int.TryParse(_txtEnrichTimeout.Text, out var enrichTimeout) || enrichTimeout < 5) enrichTimeout = 90;
+            if (!int.TryParse(_txtFeedTimeout.Text, out var feedTimeout) || feedTimeout < 5) feedTimeout = 45;
             var settings = new UserSettings
             {
+                SettingsVersion = 2,
                 Provider = _txtProvider.Text.Trim(),
                 BaseUrl = _txtBaseUrl.Text.Trim(),
                 Model = _txtModel.Text.Trim(),
                 ApiKey = _txtApiKey.Text.Trim(),
+                TimeoutSeconds = enrichTimeout,
+                FeedTimeoutSeconds = feedTimeout,
                 IntervalHours = interval,
                 ApiPort = port
             };
@@ -202,12 +214,12 @@ public sealed class MainForm : Form
             OnLog($"设置已保存到 {UserSettings.SettingsPath}，重启程序后生效");
             MessageBox.Show($"设置已保存。\n{UserSettings.SettingsPath}\n\n重启程序后生效。", "LocalModelPulse");
         };
-        grid.Controls.Add(save, 1, 6);
+        grid.Controls.Add(save, 1, 8);
         grid.Controls.Add(new Label
         {
-            Text = "接口类型：openai（llama.cpp / vLLM 等 OpenAI 兼容端点）或 ollama。\n密钥只保存在本机用户目录，不进仓库、不进发布包。",
+            Text = "接口类型：openai（llama.cpp / vLLM 等 OpenAI 兼容端点）或 ollama。\n超时按本机模型速度调整：默认 LLM 90 秒、抓取 45 秒。\n密钥只保存在本机用户目录，不进仓库、不进发布包。",
             Dock = DockStyle.Fill, ForeColor = Color.Gray
-        }, 1, 7);
+        }, 1, 9);
 
         return grid;
     }

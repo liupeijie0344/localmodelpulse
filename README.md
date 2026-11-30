@@ -54,7 +54,7 @@ dotnet run --project src/LocalModelPulse.Desktop
  - **立即抓取**：手动再跑一轮管道
  - **启动/停止定时**：按 `IntervalHours` 周期自动跑
  - **启动/停止 API**：在程序内启用 `http://localhost:5000`，不必再单独开 API 进程
- - **设置**：填 LLM 接口地址、模型名、API 密钥、抓取间隔、API 端口；保存在 `%APPDATA%/LocalModelPulse/settings.json`，**不进仓库、不进发布包**，重启程序生效
+ - **设置**：填 LLM 接口地址、模型名、API 密钥、LLM 超时（默认 90 秒）、抓取超时（默认 45 秒）、抓取间隔、API 端口；保存在 `%APPDATA%/LocalModelPulse/settings.json`，**不进仓库、不进发布包**，重启程序生效
 
 默认接入本机 llama.cpp server 的 OpenAI 兼容接口：`http://192.168.24.32:8080`，模型 `dsv4`。接口类型填 `openai`；若改用 Ollama 原生接口则填 `ollama`。
 
