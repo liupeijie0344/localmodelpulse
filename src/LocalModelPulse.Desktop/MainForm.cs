@@ -28,6 +28,7 @@ public sealed class MainForm : Form
     private readonly ToolStripButton _btnScheduler = new() { Text = "启动定时" };
     private readonly ToolStripButton _btnApi = new() { Text = "启动 API" };
     private readonly ToolStripButton _btnFetch = new() { Text = "立即抓取" };
+    private readonly ToolStripButton _btnSummary = new() { Text = "补中文简述" };
     private readonly Label _status = new() { Dock = DockStyle.Left, AutoSize = true, Padding = new Padding(8, 0, 0, 0) };
     private readonly Label _count = new() { Dock = DockStyle.Right, AutoSize = true, Padding = new Padding(0, 0, 8, 0) };
     private readonly TextBox _txtProvider = new() { Dock = DockStyle.Fill };
@@ -92,11 +93,13 @@ public sealed class MainForm : Form
         file.DropDownItems.Add("退出", null, (_, _) => ExitApp());
         var actions = new ToolStripMenuItem("操作");
         actions.DropDownItems.Add("立即抓取", null, async (_, _) => await FetchAsync());
+        actions.DropDownItems.Add("补中文简述", null, async (_, _) => await BackfillAsync());
         actions.DropDownItems.Add("刷新列表", null, async (_, _) => await RefreshDataAsync());
         menu.Items.AddRange(new ToolStripItem[] { file, actions });
 
         var toolbar = new ToolStrip();
         toolbar.Items.Add(_btnFetch);
+        toolbar.Items.Add(_btnSummary);
         toolbar.Items.Add(new ToolStripSeparator());
         toolbar.Items.Add(_btnScheduler);
         toolbar.Items.Add(_btnApi);
@@ -104,6 +107,7 @@ public sealed class MainForm : Form
         toolbar.Items.Add("打开配置", null, (_, _) => OpenPath(RepoPaths.Config("appsettings.json")));
         toolbar.Items.Add("打开数据目录", null, (_, _) => OpenPath(_runtime.DbPath));
         _btnFetch.Click += async (_, _) => await FetchAsync();
+        _btnSummary.Click += async (_, _) => await BackfillAsync();
         _btnScheduler.Click += (_, _) =>
         {
             if (_runtime.SchedulerRunning) _runtime.StopScheduler(); else _runtime.StartScheduler();
@@ -230,8 +234,13 @@ public sealed class MainForm : Form
         _articles.Columns.Add(new DataGridViewTextBoxColumn { Name = "SourceId", HeaderText = "来源", Width = 130 });
         _articles.Columns.Add(new DataGridViewTextBoxColumn { Name = "Kind", HeaderText = "类型", Width = 100 });
         _articles.Columns.Add(new DataGridViewTextBoxColumn { Name = "Score", HeaderText = "评分", Width = 55 });
-        _articles.Columns.Add(new DataGridViewTextBoxColumn { Name = "Title", HeaderText = "标题", Width = 480 });
-        _articles.Columns.Add(new DataGridViewLinkColumn { Name = "Url", HeaderText = "链接", Width = 260 });
+        _articles.Columns.Add(new DataGridViewTextBoxColumn { Name = "Title", HeaderText = "标题", Width = 420 });
+        _articles.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            Name = "Summary", HeaderText = "中文简述", Width = 320,
+            DefaultCellStyle = new DataGridViewCellStyle { WrapMode = DataGridViewTriState.False }
+        });
+        _articles.Columns.Add(new DataGridViewLinkColumn { Name = "Url", HeaderText = "链接", Width = 220 });
         _articles.CellContentClick += (_, e) =>
         {
             if (_articles.Columns[e.ColumnIndex].Name != "Url" || e.RowIndex < 0) return;
@@ -266,6 +275,13 @@ public sealed class MainForm : Form
         finally { _btnFetch.Enabled = true; }
     }
 
+    private async Task BackfillAsync()
+    {
+        _btnSummary.Enabled = false;
+        try { await _runtime.BackfillChineseSummariesAsync(200); await RefreshDataAsync(); }
+        finally { _btnSummary.Enabled = true; }
+    }
+
     private async Task RefreshDataAsync()
     {
         try
@@ -280,7 +296,7 @@ public sealed class MainForm : Form
                 _articles.Rows.Clear();
                 foreach (var a in articles)
                     _articles.Rows.Add(a.PublishedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm"),
-                        a.SourceId, a.Kind, a.Score, a.Title, a.Url);
+                        a.SourceId, a.Kind, a.Score, a.Title, ChineseText.Clip(a.Summary, 120), a.Url);
                 _articleEmpty.Visible = articles.Count == 0;
             });
             _health.BeginInvoke(() =>

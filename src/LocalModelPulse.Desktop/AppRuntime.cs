@@ -211,6 +211,74 @@ public sealed class AppRuntime : IDisposable
         return await scope.ServiceProvider.GetRequiredService<IArticleStore>().RecentAsync(take, ct);
     }
 
+    /// <summary>对摘要缺失/非中文的文章重跑 LLM，补齐中文简述。返回成功数量。</summary>
+    public async Task<int> BackfillChineseSummariesAsync(int take, CancellationToken ct = default)
+    {
+        if (!await _runGate.WaitAsync(0, ct))
+        {
+            Log?.Invoke("已有任务在进行中，跳过补简述");
+            return 0;
+        }
+
+        Log?.Invoke("=== 开始补中文简述 ===");
+        try
+        {
+            using var scope = _services.CreateScope();
+            var sp = scope.ServiceProvider;
+            var store = sp.GetRequiredService<IArticleStore>();
+            var enricher = sp.GetRequiredService<IEnricher>();
+            var cleaner = sp.GetRequiredService<IHtmlCleaner>();
+
+            var targets = await store.NeedChineseSummaryAsync(take, ct);
+            if (targets.Count == 0)
+            {
+                Log?.Invoke("没有需要补中文简述的文章");
+                return 0;
+            }
+
+            var updated = 0;
+            foreach (var article in targets)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    var plain = ChineseText.Clip(article.Summary, 1000);
+                    var e = await enricher.EnrichAsync(article, plain, ct);
+                    if (!ChineseText.ContainsChinese(e.Summary)) continue;
+
+                    article.Summary = e.Summary;
+                    article.Kind = e.Kind;
+                    article.Tags = System.Text.Json.JsonSerializer.Serialize(e.Tags);
+                    article.Score = e.Score;
+                    article.EnrichedBy = e.By;
+                    if (await store.SaveEnrichmentAsync(article, ct)) updated++;
+                }
+                catch (Exception ex)
+                {
+                    Log?.Invoke($"补简述失败（{ChineseText.Clip(article.Title, 40)}）：{ex.Message}");
+                }
+            }
+
+            Log?.Invoke($"=== 补简述完成：{updated}/{targets.Count} 篇 ===");
+            return updated;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            Log?.Invoke("补简述已取消");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Log?.Invoke($"补简述失败：{ex.Message}");
+            return 0;
+        }
+        finally
+        {
+            _runGate.Release();
+            DataChanged?.Invoke();
+        }
+    }
+
     public async Task<IReadOnlyList<FetchCursor>> HealthAsync(CancellationToken ct = default)
     {
         using var scope = _services.CreateScope();

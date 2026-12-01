@@ -41,8 +41,20 @@ public sealed class RuleBasedEnricher : IEnricher
         var bonus = draft.SourceId.Contains("release", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
         var score = Math.Clamp(1 + tags.Length + bonus, 1, 5);
 
-        var summary = plainText.Length > 120 ? plainText[..120] + "…" : plainText;
-        if (string.IsNullOrWhiteSpace(summary)) summary = draft.Title;
+        // 规则兜底也不给纯英文原文：至少带上中文类型标签，让用户一眼看懂是什么类别。
+        var kindLabel = kind switch
+        {
+            ArticleKind.Release => "版本发布",
+            ArticleKind.ModelRelease => "模型发布",
+            ArticleKind.Paper => "论文",
+            ArticleKind.Benchmark => "评测",
+            ArticleKind.Tutorial => "教程",
+            ArticleKind.CommunityPost => "社区讨论",
+            _ => "资讯"
+        };
+        var excerpt = ChineseText.Clip(plainText, 60);
+        var summary = $"【{kindLabel}】{ChineseText.Clip(draft.Title, 60)}"
+                      + (excerpt.Length > 0 ? $"（原文摘录：{excerpt}）" : "");
 
         return Task.FromResult(new EnrichmentResult(summary, kind, tags, score, "rule"));
     }
@@ -84,10 +96,13 @@ public sealed class OllamaEnricher : IEnricher
         try
         {
             var prompt = $"""
-你是本地大模型生态的资讯编辑。只输出一个 JSON 对象，不要任何解释或 Markdown 代码块。
-字段：summary(≤60 字中文摘要)、kind(Release|ModelRelease|BlogPost|CommunityPost|Paper|Benchmark|Tutorial)、
-tags(从词表选 0-5 个)、score(1-5 整数，越值得本地部署开发者关注越高)。
-词表：GGUF/量化/推理引擎/模型发布/硬件适配/评测/教程/社区讨论/上下文/边缘推理。
+你是本地大模型生态的中文资讯编辑。只输出一个 JSON 对象，不要任何解释或 Markdown 代码块。
+字段：summary、kind、tags、score。
+summary：必须用简体中文写一句 30-60 字的中文简述，概括这条资讯讲了什么、对本地部署开发者有什么用；
+ 严禁照抄英文标题或原文句子，严禁输出英文；如果标题是英文也要翻译成中文再概括。
+kind：Release|ModelRelease|BlogPost|CommunityPost|Paper|Benchmark|Tutorial。
+tags：从词表选 0-5 个：GGUF/量化/推理引擎/模型发布/硬件适配/评测/教程/社区讨论/上下文/边缘推理。
+score：1-5 整数，越值得本地部署开发者关注越高。
 
 标题：{draft.Title}
 来源：{draft.SourceId}
@@ -116,9 +131,12 @@ tags(从词表选 0-5 个)、score(1-5 整数，越值得本地部署开发者�
             var dto = JsonSerializer.Deserialize<Dto>(raw, JsonOpts)
                       ?? throw new JsonException("无法反序列化富化结果");
 
+            if (!ChineseText.ContainsChinese(dto.summary))
+                throw new JsonException("LLM 简述不是中文");
+
             Enum.TryParse<ArticleKind>(dto.kind, ignoreCase: true, out var kind);
             return new EnrichmentResult(
-                dto.summary,
+                ChineseText.Clip(dto.summary, 120),
                 kind,
                 dto.tags ?? [],
                 Math.Clamp(dto.score, 1, 5),
@@ -189,10 +207,13 @@ public sealed class OpenAiCompatibleEnricher : IEnricher
         try
         {
             var prompt = $"""
-你是本地大模型生态的资讯编辑。只输出一个 JSON 对象，不要任何解释或 Markdown 代码块。
-字段：summary(≤60 字中文摘要)、kind(Release|ModelRelease|BlogPost|CommunityPost|Paper|Benchmark|Tutorial)、
-tags(从词表选 0-5 个)、score(1-5 整数，越值得本地部署开发者关注越高)。
-词表：GGUF/量化/推理引擎/模型发布/硬件适配/评测/教程/社区讨论/上下文/边缘推理。
+你是本地大模型生态的中文资讯编辑。只输出一个 JSON 对象，不要任何解释或 Markdown 代码块。
+字段：summary、kind、tags、score。
+summary：必须用简体中文写一句 30-60 字的中文简述，概括这条资讯讲了什么、对本地部署开发者有什么用；
+ 严禁照抄英文标题或原文句子，严禁输出英文；如果标题是英文也要翻译成中文再概括。
+kind：Release|ModelRelease|BlogPost|CommunityPost|Paper|Benchmark|Tutorial。
+tags：从词表选 0-5 个：GGUF/量化/推理引擎/模型发布/硬件适配/评测/教程/社区讨论/上下文/边缘推理。
+score：1-5 整数，越值得本地部署开发者关注越高。
 
 标题：{draft.Title}
 来源：{draft.SourceId}
@@ -235,9 +256,12 @@ tags(从词表选 0-5 个)、score(1-5 整数，越值得本地部署开发者�
 
             var dto = JsonSerializer.Deserialize<Dto>(json, JsonOpts)
                       ?? throw new JsonException("无法反序列化富化结果");
+            if (!ChineseText.ContainsChinese(dto.summary))
+                throw new JsonException("LLM 简述不是中文");
+
             Enum.TryParse<ArticleKind>(dto.kind, ignoreCase: true, out var kind);
             return new EnrichmentResult(
-                dto.summary ?? draft.Title,
+                ChineseText.Clip(dto.summary, 120),
                 kind,
                 dto.tags ?? [],
                 Math.Clamp(dto.score, 1, 5),

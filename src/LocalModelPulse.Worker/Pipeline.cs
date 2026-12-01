@@ -82,12 +82,22 @@ public sealed class Pipeline
         {
             var result = await source.FetchAsync(def, cursor, ct);
             var added = 0;
+            var skipped = 0;
 
             if (!result.NotModified)
             {
                 foreach (var raw in result.Items)
                 {
                     var canonical = CanonicalUrl.Normalize(raw.Url);
+
+                    // 先判重再富化：重复文章没必要再烧一次 LLM 请求/等待。
+                    // TryAddAsync 仍保留判重，兜底并发源撞唯一索引的情况。
+                    if (await store.ExistsAsync(canonical, def.Id, raw.ExternalId, ct))
+                    {
+                        skipped++;
+                        continue;
+                    }
+
                     var plain = cleaner.ToPlainText(raw.Html);
                     if (plain.Length > _options.BodyLimit) plain = plain[.._options.BodyLimit];
 
@@ -126,7 +136,8 @@ public sealed class Pipeline
             cursor.Health = SourceHealth.Healthy;
             await store.SaveCursorAsync(cursor, ct);
 
-            _log.LogInformation("[{Source}] 新增 {Added} / 候选 {Total}", def.Id, added, result.Items.Count);
+            _log.LogInformation("[{Source}] 新增 {Added} / 候选 {Total} / 跳过重复 {Skipped}",
+                def.Id, added, result.Items.Count, skipped);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

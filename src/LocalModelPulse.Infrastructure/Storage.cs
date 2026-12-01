@@ -34,11 +34,14 @@ public sealed class ArticleStore : IArticleStore
 
     public ArticleStore(AppDbContext db) => _db = db;
 
+    public Task<bool> ExistsAsync(string canonicalUrl, string sourceId, string externalId, CancellationToken ct)
+        => _db.Articles.AsNoTracking().AnyAsync(
+            a => a.CanonicalUrl == canonicalUrl
+              || (a.SourceId == sourceId && a.ExternalId == externalId), ct);
+
     public async Task<bool> TryAddAsync(Article article, CancellationToken ct)
     {
-        var exists = await _db.Articles.AsNoTracking().AnyAsync(
-            a => a.CanonicalUrl == article.CanonicalUrl
-              || (a.SourceId == article.SourceId && a.ExternalId == article.ExternalId), ct);
+        var exists = await ExistsAsync(article.CanonicalUrl, article.SourceId, article.ExternalId, ct);
         if (exists) return false;
 
         _db.Articles.Add(article);
@@ -52,6 +55,31 @@ public sealed class ArticleStore : IArticleStore
             // 并发源撞了唯一索引：视为已存在，不抛给管道
             return false;
         }
+    }
+
+    public async Task<IReadOnlyList<Article>> NeedChineseSummaryAsync(int take, CancellationToken ct)
+    {
+        // 与 RecentAsync 同理：SQLite 不支持对 DateTimeOffset 直接 ORDER BY，先取回再排。
+        var all = await _db.Articles.AsNoTracking().ToListAsync(ct);
+        return all.Where(a => !ChineseText.ContainsChinese(a.Summary))
+            .OrderByDescending(a => a.PublishedAt)
+            .Take(Math.Clamp(take, 1, 200))
+            .ToList();
+    }
+
+    public async Task<bool> SaveEnrichmentAsync(Article article, CancellationToken ct)
+    {
+        var entity = await _db.Articles.FindAsync(new object[] { article.Id }, ct);
+        if (entity is null) return false;
+
+        entity.Summary = article.Summary;
+        entity.Kind = article.Kind;
+        entity.Tags = article.Tags;
+        entity.Score = article.Score;
+        entity.EnrichedBy = article.EnrichedBy;
+        entity.UpdatedAt = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(ct);
+        return true;
     }
 
     public async Task<FetchCursor> GetCursorAsync(string sourceId, CancellationToken ct)
