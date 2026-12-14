@@ -84,7 +84,7 @@ dotnet run --project src/LocalModelPulse.Api
 - 命令行：复制 `.env.example` 为 `.env`，填 `LMP_LLM_APIKEY`（`.env` 已被 gitignore），或设环境变量 `LMP_ENRICHMENT_APIKEY`
 - OpenAI 兼容端点（llama.cpp server / vLLM）：`Provider=openai`；Ollama 原生端点：`Provider=ollama`
 
-## 5. Gitee 仓库与自动发版
+## 5. 自动发布：GitHub 与 Gitee
 
 ### GitHub Actions 自动发布
 
