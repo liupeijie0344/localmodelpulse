@@ -86,6 +86,10 @@ dotnet run --project src/LocalModelPulse.Api
 
 ## 5. Gitee 仓库与自动发版
 
+### GitHub Actions 自动发布
+
+推送对根目录 `VERSION` 的修改到 `main` 或 `master` 后，GitHub Actions 会运行 `.github/workflows/release.yml`，调用 `scripts/build.sh` 完成构建、测试和打包，并创建或更新对应的 GitHub Release（标签格式为 `v<version>`），上传 `LocalModelPulse-<version>.zip`。也可以在 Actions 页面手动运行工作流。工作流使用仓库自动提供的 `GITHUB_TOKEN`，无需另配个人令牌；仓库 Actions 权限需允许写入 Contents。
+
 仓库：`https://gitee.com/liupj0302/local-model-pulse.git`（私有），默认分支 `main`。
 
 **别把令牌写进 remote URL**（会明文留在 `.git/config`）。HTTPS + 私人令牌推送时，用临时凭据文件，用完删除：
